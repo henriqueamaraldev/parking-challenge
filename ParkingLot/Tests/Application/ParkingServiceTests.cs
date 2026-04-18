@@ -1,8 +1,10 @@
 using Application.Exceptions;
 using Application.Services.Parkings;
+using Application.Services.Parkings.Dtos;
 using Domain.Entities;
 using Domain.Enums;
 using Infrastructure.Database.Repositories;
+using Microsoft.EntityFrameworkCore.Storage;
 using NSubstitute;
 using System.Linq.Expressions;
 
@@ -139,6 +141,54 @@ public class ParkingServiceTests
         Assert.Equal(System.Net.HttpStatusCode.Conflict, ex.StatusCode);
     }
 
+    [Fact]
+    public async Task ParkAsync_VanInRegularSpot_ThreeConsecutive_OccupiesAllThree()
+    {
+        var spot = new ParkingSpot { Code = "B1", Type = SpotType.Regular, IsOccupied = false, Section = "B", Position = 1 };
+        _spotRepository.GetByCodeAsync("B1").Returns(spot);
+
+        var consecutive = new List<ParkingSpot>
+        {
+            new() { Code = "B1", Section = "B", Position = 1, Type = SpotType.Regular, IsOccupied = false },
+            new() { Code = "B2", Section = "B", Position = 2, Type = SpotType.Regular, IsOccupied = false },
+            new() { Code = "B3", Section = "B", Position = 3, Type = SpotType.Regular, IsOccupied = false }
+        };
+        _spotRepository.GetConsecutiveSpotsAsync("B", 1, 3).Returns(consecutive);
+        _spotRepository.BeginTransactionAsync(System.Data.IsolationLevel.Serializable)
+            .Returns(Substitute.For<IDbContextTransaction>());
+
+        var result = await _sut.ParkAsync("B1", VehicleType.Van);
+
+        Assert.True(result.Success);
+        Assert.Equal(3, result.AffectedSpotCodes.Count);
+        Assert.Equal(new[] { "B1", "B2", "B3" }, result.AffectedSpotCodes);
+        Assert.All(consecutive, s => Assert.True(s.IsOccupied));
+        Assert.True(consecutive.Select(s => s.GroupVehicleId).Distinct().Count() == 1);
+    }
+
+    [Fact]
+    public async Task ParkAsync_VanInRegularSpot_NonConsecutivePositions_ThrowsConflict()
+    {
+        var spot = new ParkingSpot { Code = "B1", Type = SpotType.Regular, IsOccupied = false, Section = "B", Position = 1 };
+        _spotRepository.GetByCodeAsync("B1").Returns(spot);
+
+        // B1, B2, B4 — gap at position 3
+        var nonConsecutive = new List<ParkingSpot>
+        {
+            new() { Code = "B1", Section = "B", Position = 1, Type = SpotType.Regular, IsOccupied = false },
+            new() { Code = "B2", Section = "B", Position = 2, Type = SpotType.Regular, IsOccupied = false },
+            new() { Code = "B4", Section = "B", Position = 4, Type = SpotType.Regular, IsOccupied = false }
+        };
+        _spotRepository.GetConsecutiveSpotsAsync("B", 1, 3).Returns(nonConsecutive);
+        _spotRepository.BeginTransactionAsync(System.Data.IsolationLevel.Serializable)
+            .Returns(Substitute.For<IDbContextTransaction>());
+
+        var ex = await Assert.ThrowsAsync<ServiceException>(() =>
+            _sut.ParkAsync("B1", VehicleType.Van));
+
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, ex.StatusCode);
+    }
+
     // --- UnparkAsync ---
 
     [Fact]
@@ -176,6 +226,43 @@ public class ParkingServiceTests
         Assert.True(result.Success);
         Assert.Contains("B1", result.AffectedSpotCodes);
         Assert.False(spot.IsOccupied);
+    }
+
+    // --- GetStatusAsync ---
+
+    [Fact]
+    public async Task GetStatusAsync_ReturnsCorrectCapacityAndAvailability()
+    {
+        var lot = new ParkingLot { Name = "Main City Parking", TotalCapacity = 3 };
+        _lotRepository.FirstAsync(Arg.Any<Expression<Func<ParkingLot, bool>>>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(lot);
+
+        var vehicle = new Vehicle { Type = VehicleType.Car };
+        var spots = new List<ParkingSpot>
+        {
+            new() { Code = "B1", Section = "B", Position = 1, Type = SpotType.Regular, IsOccupied = true, ParkingLotId = lot.Id, Vehicle = vehicle },
+            new() { Code = "B2", Section = "B", Position = 2, Type = SpotType.Regular, IsOccupied = false, ParkingLotId = lot.Id },
+            new() { Code = "A1", Section = "A", Position = 1, Type = SpotType.Motorcycle, IsOccupied = false, ParkingLotId = lot.Id }
+        };
+        _spotRepository.GetAsync(Arg.Any<Expression<Func<ParkingSpot, bool>>>(), Arg.Any<Func<IQueryable<ParkingSpot>, IQueryable<ParkingSpot>>>(), Arg.Any<CancellationToken>())
+            .Returns(spots);
+
+        var result = await _sut.GetStatusAsync();
+
+        Assert.Equal("Main City Parking", result.Name);
+        Assert.Equal(3, result.TotalCapacity);
+        Assert.Equal(1, result.OccupiedSpots);
+        Assert.Equal(2, result.AvailableSpots);
+        Assert.Equal(2, result.Sections.Count);
+        Assert.Equal(2, result.SpotsByType.Count);
+
+        var regularType = result.SpotsByType.First(t => t.Type == "Regular");
+        Assert.Equal(2, regularType.Total);
+        Assert.Equal(1, regularType.Available);
+
+        var sectionB = result.Sections.First(s => s.Name == "B");
+        Assert.Equal(VehicleType.Car, sectionB.Spots.First(s => s.Code == "B1").VehicleType);
+        Assert.Null(sectionB.Spots.First(s => s.Code == "B2").VehicleType);
     }
 
     [Fact]
