@@ -89,7 +89,7 @@ public class ParkingService : IParkingService
         {
             Success = true,
             Message = "Vehicle parked successfully.",
-            OccupiedSpotCodes = occupiedSpots.Select(s => s.Code).ToList()
+            AffectedSpotCodes = occupiedSpots.Select(s => s.Code).ToList()
         };
     }
 
@@ -127,13 +127,13 @@ public class ParkingService : IParkingService
         {
             Success = true,
             Message = "Spot(s) freed successfully.",
-            OccupiedSpotCodes = freedSpotCodes
+            AffectedSpotCodes = freedSpotCodes
         };
     }
 
     public async Task<ParkingLotStatusDto> GetStatusAsync(CancellationToken cancellationToken = default)
     {
-        var lot = await _lotRepository.FirstAsync(p => true, cancellationToken);
+        var lot = await _lotRepository.FirstAsync(p => true, cancellationToken: cancellationToken);
         if (lot == null)
             throw new ServiceException("Parking lot not found.", HttpStatusCode.NotFound);
 
