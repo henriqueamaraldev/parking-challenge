@@ -15,8 +15,7 @@ public static class DbInitializer
 
         var parkingLot = new ParkingLot
         {
-            Name = "Main City Parking",
-            TotalCapacity = 50
+            Name = "Main City Parking"
         };
 
         await context.ParkingLots.AddAsync(parkingLot);
@@ -74,6 +73,8 @@ public static class DbInitializer
                 ParkingLotId = parkingLot.Id
             });
         }
+
+        parkingLot.TotalCapacity = spots.Count;
 
         await context.ParkingSpots.AddRangeAsync(spots);
         await context.SaveChangesAsync();
