@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using System.Data;
 using System.Linq.Expressions;
 
 namespace Infrastructure.Database.Repositories;
@@ -11,6 +13,7 @@ public interface IRepository<T> where T : class
     void Update(T entity);
     void Delete(T entity);
     Task CommitAsync(CancellationToken cancellationToken = default);
+    Task<IDbContextTransaction> BeginTransactionAsync(IsolationLevel isolationLevel, CancellationToken cancellationToken = default);
 }
 
 public class Repository<T> : IRepository<T> where T : class
@@ -53,4 +56,7 @@ public class Repository<T> : IRepository<T> where T : class
     {
         await _context.SaveChangesAsync(cancellationToken);
     }
+
+    public Task<IDbContextTransaction> BeginTransactionAsync(IsolationLevel isolationLevel, CancellationToken cancellationToken = default)
+        => _context.Database.BeginTransactionAsync(isolationLevel, cancellationToken);
 }

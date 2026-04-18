@@ -3,6 +3,8 @@ using Application.Services.Parkings.Dtos;
 using Domain.Entities;
 using Domain.Enums;
 using Infrastructure.Database.Repositories;
+using Microsoft.EntityFrameworkCore;
+using System.Data;
 using System.Net;
 
 namespace Application.Services.Parkings;
@@ -42,21 +44,37 @@ public class ParkingService : IParkingService
 
         if (vehicleType == VehicleType.Van && spot.Type == SpotType.Regular)
         {
-            // Van in regular spot needs 3 consecutive spots
-            var consecutiveSpots = (await _spotRepository.GetConsecutiveSpotsAsync(spot.Section, spot.Position, 3, cancellationToken)).ToList();
-
-            if (consecutiveSpots.Count < 3)
-                throw new ServiceException("Not enough consecutive spots for a van.", HttpStatusCode.Conflict);
-
-            if (consecutiveSpots.Any(s => s.IsOccupied))
-                throw new ServiceException("One or more consecutive spots are already occupied.", HttpStatusCode.Conflict);
-
-            var groupVehicleId = Guid.NewGuid();
-            foreach (var s in consecutiveSpots)
+            await using var tx = await _spotRepository.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            try
             {
-                s.Park(vehicle, groupVehicleId);
-                _spotRepository.Update(s);
-                occupiedSpots.Add(s);
+                var consecutiveSpots = (await _spotRepository.GetConsecutiveSpotsAsync(spot.Section, spot.Position, 3, cancellationToken)).ToList();
+
+                if (consecutiveSpots.Count < 3)
+                    throw new ServiceException("Not enough consecutive spots for a van.", HttpStatusCode.Conflict);
+
+                if (consecutiveSpots.Any(s => s.IsOccupied))
+                    throw new ServiceException("One or more consecutive spots are already occupied.", HttpStatusCode.Conflict);
+
+                var groupVehicleId = Guid.NewGuid();
+                foreach (var s in consecutiveSpots)
+                {
+                    s.Park(vehicle, groupVehicleId);
+                    _spotRepository.Update(s);
+                    occupiedSpots.Add(s);
+                }
+
+                await _spotRepository.CommitAsync(cancellationToken);
+                await tx.CommitAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (IsSerializationFailure(ex))
+            {
+                await tx.RollbackAsync(cancellationToken);
+                throw new ServiceException("Parking spots were taken by a concurrent request. Please try again.", HttpStatusCode.Conflict);
+            }
+            catch
+            {
+                await tx.RollbackAsync(cancellationToken);
+                throw;
             }
         }
         else
@@ -64,9 +82,8 @@ public class ParkingService : IParkingService
             spot.Park(vehicle);
             _spotRepository.Update(spot);
             occupiedSpots.Add(spot);
+            await _spotRepository.CommitAsync(cancellationToken);
         }
-
-        await _spotRepository.CommitAsync(cancellationToken);
 
         return new ParkResponseDto
         {
@@ -151,4 +168,8 @@ public class ParkingService : IParkingService
 
         return status;
     }
+
+    // PostgreSQL error code 40001 = serialization_failure
+    private static bool IsSerializationFailure(DbUpdateException ex)
+        => ex.InnerException?.Data["SqlState"]?.ToString() == "40001";
 }
