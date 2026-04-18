@@ -133,11 +133,11 @@ public class ParkingService : IParkingService
 
     public async Task<ParkingLotStatusDto> GetStatusAsync(CancellationToken cancellationToken = default)
     {
-        var lot = (await _lotRepository.GetAsync(p => true, cancellationToken)).FirstOrDefault();
+        var lot = await _lotRepository.FirstAsync(p => true, cancellationToken);
         if (lot == null)
             throw new ServiceException("Parking lot not found.", HttpStatusCode.NotFound);
 
-        var spots = (await _spotRepository.GetAsync(s => s.ParkingLotId == lot.Id, cancellationToken)).ToList();
+        var spots = (await _spotRepository.GetAsync(s => s.ParkingLotId == lot.Id, q => q.AsNoTracking().Include(s => s.Vehicle), cancellationToken)).ToList();
 
         var status = new ParkingLotStatusDto
         {

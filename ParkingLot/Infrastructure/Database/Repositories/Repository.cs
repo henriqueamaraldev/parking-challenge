@@ -7,8 +7,8 @@ namespace Infrastructure.Database.Repositories;
 
 public interface IRepository<T> where T : class
 {
-    Task<T?> FirstAsync(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken = default);
-    Task<IEnumerable<T>> GetAsync(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken = default);
+    Task<T?> FirstAsync(Expression<Func<T, bool>> predicate, Func<IQueryable<T>, IQueryable<T>>? query = null, CancellationToken cancellationToken = default);
+    Task<IEnumerable<T>> GetAsync(Expression<Func<T, bool>> predicate, Func<IQueryable<T>, IQueryable<T>>? query = null, CancellationToken cancellationToken = default);
     Task AddAsync(T entity, CancellationToken cancellationToken = default);
     void Update(T entity);
     void Delete(T entity);
@@ -27,14 +27,20 @@ public class Repository<T> : IRepository<T> where T : class
         _dbSet = context.Set<T>();
     }
 
-    public async Task<T?> FirstAsync(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken = default)
+    public async Task<T?> FirstAsync(Expression<Func<T, bool>> predicate, Func<IQueryable<T>, IQueryable<T>>? query = null, CancellationToken cancellationToken = default)
     {
-        return await _dbSet.FirstOrDefaultAsync(predicate, cancellationToken);
+        var baseQuery = _dbSet.Where(predicate);
+        if (query != null)
+            baseQuery = query(baseQuery);
+        return await baseQuery.FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<IEnumerable<T>> GetAsync(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<T>> GetAsync(Expression<Func<T, bool>> predicate, Func<IQueryable<T>, IQueryable<T>>? query = null, CancellationToken cancellationToken = default)
     {
-        return await _dbSet.Where(predicate).ToListAsync(cancellationToken);
+        var baseQuery = _dbSet.Where(predicate);
+        if (query != null)
+            baseQuery = query(baseQuery);
+        return await baseQuery.ToListAsync(cancellationToken);
     }
 
     public async Task AddAsync(T entity, CancellationToken cancellationToken = default)
