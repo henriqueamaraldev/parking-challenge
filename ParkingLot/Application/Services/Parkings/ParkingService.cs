@@ -37,9 +37,6 @@ public class ParkingService : IParkingService
         if (!spot.CanAcceptVehicle(vehicleType))
             throw new ServiceException($"Spot {spotCode} cannot accept a {vehicleType}.", HttpStatusCode.BadRequest);
 
-        var vehicle = new Vehicle { Type = vehicleType };
-        await _vehicleRepository.AddAsync(vehicle, cancellationToken);
-
         var occupiedSpots = new List<ParkingSpot>();
 
         if (vehicleType == VehicleType.Van && spot.Type == SpotType.Regular)
@@ -52,8 +49,14 @@ public class ParkingService : IParkingService
                 if (consecutiveSpots.Count < 3)
                     throw new ServiceException("Not enough consecutive spots for a van.", HttpStatusCode.Conflict);
 
+                if (!AreConsecutive(consecutiveSpots))
+                    throw new ServiceException("Spots are not consecutive.", HttpStatusCode.Conflict);
+
                 if (consecutiveSpots.Any(s => s.IsOccupied))
                     throw new ServiceException("One or more consecutive spots are already occupied.", HttpStatusCode.Conflict);
+
+                var vehicle = new Vehicle { Type = vehicleType };
+                await _vehicleRepository.AddAsync(vehicle, cancellationToken);
 
                 var groupVehicleId = Guid.NewGuid();
                 foreach (var s in consecutiveSpots)
@@ -79,6 +82,8 @@ public class ParkingService : IParkingService
         }
         else
         {
+            var vehicle = new Vehicle { Type = vehicleType };
+            await _vehicleRepository.AddAsync(vehicle, cancellationToken);
             spot.Park(vehicle);
             _spotRepository.Update(spot);
             occupiedSpots.Add(spot);
@@ -172,4 +177,12 @@ public class ParkingService : IParkingService
     // PostgreSQL error code 40001 = serialization_failure
     private static bool IsSerializationFailure(DbUpdateException ex)
         => ex.InnerException?.Data["SqlState"]?.ToString() == "40001";
+
+    private static bool AreConsecutive(List<ParkingSpot> spots)
+    {
+        var positions = spots.Select(s => s.Position).OrderBy(p => p).ToList();
+        for (int i = 1; i < positions.Count; i++)
+            if (positions[i] != positions[i - 1] + 1) return false;
+        return true;
+    }
 }
