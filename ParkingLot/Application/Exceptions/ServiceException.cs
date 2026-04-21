@@ -2,7 +2,7 @@ using System.Net;
 
 namespace Application.Exceptions;
 
-public class ServiceException : System.Exception
+public class ServiceException : Exception
 {
     public HttpStatusCode StatusCode { get; }
 

@@ -1,6 +1,5 @@
 using Application.Exceptions;
 using Application.Services.Parkings;
-using Application.Services.Parkings.Dtos;
 using Domain.Entities;
 using Domain.Enums;
 using Infrastructure.Database.Repositories;

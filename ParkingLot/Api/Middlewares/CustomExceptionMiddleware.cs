@@ -39,8 +39,6 @@ public class CustomExceptionMiddleware
         else
         {
             _logger.LogError(exception, "An unhandled exception occurred.");
-            // In production, you might want to hide internal error details
-            // message = "An internal server error occurred."; 
         }
 
         var result = JsonSerializer.Serialize(new { error = message });
